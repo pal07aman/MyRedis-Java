@@ -1,5 +1,7 @@
 # Redis Server (Java)
 
+[![CI](https://github.com/pal07aman/MyRedis-Java/actions/workflows/ci.yml/badge.svg)](https://github.com/pal07aman/MyRedis-Java/actions/workflows/ci.yml)
+
 A from-scratch implementation of a Redis server in Java 24 — RESP2 protocol, an
 in-memory keyspace with expiry, RDB snapshot loading, transactions, blocking
 reads, and master/replica replication. No third-party runtime dependencies: the
