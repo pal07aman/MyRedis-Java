@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 24
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '24'
+          cache: maven
+
+      - name: Run unit tests
+        run: mvn -B test
+
+      - name: Build the server jar
+        run: mvn -B package -DskipTests -Ddir=target/dist
+
+      - name: End-to-end smoke test
+        run: |
+          java -jar target/dist/codecrafters-redis.jar --port 6379 &
+          SERVER_PID=$!
+          # Wait for the port to accept connections before driving the client.
+          for _ in $(seq 1 30); do
+            if nc -z localhost 6379 2>/dev/null; then break; fi
+            sleep 0.5
+          done
+          python3 test_client.py 6379
+          STATUS=$?
+          kill $SERVER_PID
+          exit $STATUS
