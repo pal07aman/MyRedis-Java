@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -232,7 +233,21 @@ class RdbLoaderTest {
     @Test
     @DisplayName("a corrupt snapshot is reported but does not crash startup")
     void corruptFileIsToleratedAtStartup() throws IOException {
-        ServerState state = load("NOTAREDISFILE".getBytes(StandardCharsets.US_ASCII));
+        // The loader reports the failure on stdout. Capture it rather than letting
+        // it print during the build, where it looks like a real startup error.
+        PrintStream original = System.out;
+        ByteArrayOutputStream captured = new ByteArrayOutputStream();
+        ServerState state;
+        try {
+            System.setOut(new PrintStream(captured, true, StandardCharsets.UTF_8));
+            state = load("NOTAREDISFILE".getBytes(StandardCharsets.US_ASCII));
+        } finally {
+            System.setOut(original);
+        }
+
         assertTrue(state.store.keys().isEmpty());
+        assertTrue(
+                captured.toString(StandardCharsets.UTF_8).contains("Failed to load RDB file"),
+                "the failure should still be reported to the operator");
     }
 }
