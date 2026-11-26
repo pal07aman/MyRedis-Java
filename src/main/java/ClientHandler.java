@@ -77,8 +77,47 @@ public final class ClientHandler implements Runnable {
             if (args.isEmpty()) {
                 continue;
             }
-            processCommand(args);
+            try {
+                processCommand(args);
+            } catch (RuntimeException e) {
+                // Malformed arguments (missing values, non-numeric counts) surface as
+                // runtime exceptions from the handlers. Answer with an error instead of
+                // letting the exception end this thread and drop the connection. A
+                // replica applying the master's stream stays silent, as it does for
+                // every other reply.
+                if (!fromMaster) {
+                    write(Resp.error(errorMessage(args.get(0), e)));
+                }
+            }
         }
+    }
+
+    /**
+     * Maps a runtime exception thrown while handling {@code command} to a Redis-style
+     * error message (without the leading {@code -}).
+     */
+    static String errorMessage(String command, RuntimeException e) {
+        if (e instanceof NumberFormatException) {
+            return "ERR value is not an integer or out of range";
+        }
+        if (e instanceof IndexOutOfBoundsException) {
+            return "ERR wrong number of arguments for '" + command.toLowerCase() + "' command";
+        }
+        return "ERR " + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
+    }
+
+    /** Runs a command, converting a malformed-argument exception into an error reply. */
+    private byte[] executeSafely(List<String> args) throws IOException {
+        try {
+            return execute(args);
+        } catch (RuntimeException e) {
+            return Resp.error(errorMessage(args.get(0), e));
+        }
+    }
+
+    /** True if {@code response} is a RESP error, i.e. the command did not take effect. */
+    private static boolean isError(byte[] response) {
+        return response != null && response.length > 0 && response[0] == '-';
     }
 
     private void processCommand(List<String> args) throws IOException {
@@ -111,9 +150,11 @@ public final class ClientHandler implements Runnable {
             case "REPLCONF" -> handleReplconf(args);
             case "SUBSCRIBE", "BLPOP" -> handleBlocking(command, args);
             default -> {
-                byte[] response = execute(args);
-                // Propagate writes to replicas (master only, not when applying from master)
-                if (!fromMaster && !state.isReplica && WRITE_COMMANDS.contains(command)) {
+                byte[] response = executeSafely(args);
+                // Propagate successful writes to replicas (master only, not when applying
+                // from master). A rejected write changed nothing, so replicas skip it too.
+                if (!fromMaster && !state.isReplica && WRITE_COMMANDS.contains(command)
+                        && !isError(response)) {
                     state.propagate(args);
                 }
                 // A replica applying commands from the master stays silent, except for
@@ -478,8 +519,11 @@ public final class ClientHandler implements Runnable {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         out.writeBytes(("*" + commands.size() + "\r\n").getBytes(Resp.CHARSET));
         for (List<String> cmd : commands) {
-            byte[] resp = execute(cmd);
-            if (!state.isReplica && WRITE_COMMANDS.contains(cmd.get(0).toUpperCase())) {
+            // Like Redis, one failing command inside EXEC yields an error entry in the
+            // reply array; the rest of the transaction still runs.
+            byte[] resp = executeSafely(cmd);
+            if (!state.isReplica && WRITE_COMMANDS.contains(cmd.get(0).toUpperCase())
+                    && !isError(resp)) {
                 state.propagate(cmd);
             }
             out.writeBytes(resp == null ? Resp.nullBulkString() : resp);

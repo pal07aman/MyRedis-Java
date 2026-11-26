@@ -172,11 +172,11 @@ without crashing startup.
 ## Testing
 
 ```sh
-mvn -B test                  # 56 JUnit 5 tests
+mvn -B test                  # 70 JUnit 5 tests
 python3 test_client.py 6379  # end-to-end smoke test against a running server
 ```
 
-The unit tests cover the three pieces with real logic in them:
+The unit tests cover the pieces with real logic in them:
 
 - **`RespTest`** — array and inline command parsing, protocol errors, fragmented
   bulk strings arriving across `read()` calls, binary-safe round trips, and the
@@ -186,6 +186,10 @@ The unit tests cover the three pieces with real logic in them:
   emptied, and `WRONGTYPE` rejection.
 - **`RdbLoaderTest`** — hand-built RDB fixtures covering string entries, both
   expiry opcodes, integer encoding, EOF handling, and corrupt/missing files.
+- **`ClientHandlerTest`** — drives the dispatch loop over in-memory streams:
+  malformed arguments answer with `-ERR` and keep the connection open, failing
+  commands inside `EXEC` become error entries, and rejected writes are never
+  propagated to replicas.
 
 ---
 
