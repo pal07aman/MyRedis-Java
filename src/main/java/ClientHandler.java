@@ -68,17 +68,11 @@ public final class ClientHandler implements Runnable {
             if (args == null) {
                 break;
             }
-            // A replica tracks how many bytes it has processed from the master so it
-            // can report the correct offset in REPLCONF ACK. The offset must include
-            // the bytes of the GETACK command itself, so update before processing.
-            if (fromMaster) {
-                state.masterReplOffset.addAndGet(in.getCount() - before);
-            }
-            if (args.isEmpty()) {
-                continue;
-            }
+            long consumed = in.getCount() - before;
             try {
-                processCommand(args);
+                if (!args.isEmpty()) {
+                    processCommand(args);
+                }
             } catch (RuntimeException e) {
                 // Malformed arguments (missing values, non-numeric counts) surface as
                 // runtime exceptions from the handlers. Answer with an error instead of
@@ -88,6 +82,13 @@ public final class ClientHandler implements Runnable {
                 if (!fromMaster) {
                     write(Resp.error(errorMessage(args.get(0), e)));
                 }
+            }
+            // A replica tracks how many bytes of the master's stream it has processed
+            // so it can report its offset in REPLCONF ACK. Like real Redis, a command's
+            // bytes count only once it has been processed: the reply to a GETACK
+            // reports the offset *before* that GETACK (0 for the first one).
+            if (fromMaster) {
+                state.masterReplOffset.addAndGet(consumed);
             }
         }
     }

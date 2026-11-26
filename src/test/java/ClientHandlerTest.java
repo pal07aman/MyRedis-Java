@@ -152,6 +152,34 @@ class ClientHandlerTest {
     }
 
     @Nested
+    @DisplayName("replica offset tracking")
+    class ReplicaOffset {
+
+        private String ack(long offset) {
+            return new String(Resp.encodeCommand("REPLCONF", "ACK", Long.toString(offset)),
+                    Resp.CHARSET);
+        }
+
+        @Test
+        @DisplayName("GETACK reports bytes processed before it, then counts itself")
+        void getackExcludesItself() throws IOException {
+            int getack = Resp.encodeCommand("REPLCONF", "GETACK", "*").length; // 37
+            int set = Resp.encodeCommand("SET", "foo", "1").length;            // 29
+            String reply = run(true, "REPLCONF", "GETACK", "*", "|", "SET", "foo", "1",
+                    "|", "REPLCONF", "GETACK", "*");
+            assertEquals(ack(0) + ack(getack + set), reply);
+            assertEquals(2L * getack + set, state.masterReplOffset.get());
+        }
+
+        @Test
+        @DisplayName("a command that fails on the replica still advances the offset")
+        void failedCommandStillCounts() throws IOException {
+            run(true, "LPOP");
+            assertEquals(Resp.encodeCommand("LPOP").length, state.masterReplOffset.get());
+        }
+    }
+
+    @Nested
     @DisplayName("errorMessage")
     class ErrorMessage {
 

@@ -172,7 +172,7 @@ without crashing startup.
 ## Testing
 
 ```sh
-mvn -B test                  # 70 JUnit 5 tests
+mvn -B test                  # 72 JUnit 5 tests
 python3 test_client.py 6379  # end-to-end smoke test against a running server
 ```
 
